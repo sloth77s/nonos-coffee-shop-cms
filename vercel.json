@@ -9,7 +9,6 @@
     }
   ],
   "routes": [
-    { "src": "/images/(.*)", "dest": "/images/$1" },
     { "src": "/api/(.*)", "dest": "server.py" },
     { "src": "/admin", "dest": "server.py" },
     { "src": "/", "dest": "server.py" },

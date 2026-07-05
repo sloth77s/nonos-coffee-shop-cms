@@ -28,6 +28,8 @@ IMAGES_DIR.mkdir(exist_ok=True)
 # ─── Supabase ───────────────────────────────
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
+STORAGE_BUCKET = "product-images"
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
 JWT_SECRET = os.getenv("JWT_SECRET", "nonos-secret-dev")
 
@@ -547,10 +549,22 @@ async def upload_image(file: UploadFile = File(...), current_user: dict = Depend
         raise HTTPException(400, "Solo imágenes")
     ext = file.filename.split(".")[-1] if "." in file.filename else "jpg"
     filename = f"{uuid.uuid4()}.{ext}"
-    filepath = IMAGES_DIR / filename
-    with open(filepath, "wb") as f:
-        content = await file.read()
-        f.write(content)
+    content = await file.read()
+    # Also save locally as fallback
+    (IMAGES_DIR / filename).write_bytes(content)
+    # Upload to Supabase Storage if service key is configured
+    if SUPABASE_SERVICE_KEY:
+        try:
+            storage = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY).storage
+            storage.from_(STORAGE_BUCKET).upload(
+                path=filename,
+                file=content,
+                file_options={"content-type": file.content_type}
+            )
+            public_url = f"{SUPABASE_URL}/storage/v1/object/public/{STORAGE_BUCKET}/{filename}"
+            return {"url": public_url}
+        except Exception:
+            pass
     return {"url": f"/images/{filename}"}
 
 @app.delete("/api/images/{filename}")
@@ -558,8 +572,13 @@ def delete_image(filename: str, current_user: dict = Depends(get_current_user)):
     filepath = IMAGES_DIR / filename
     if filepath.exists():
         filepath.unlink()
-        return {"status": "ok"}
-    raise HTTPException(404, "Imagen no encontrada")
+    if SUPABASE_SERVICE_KEY:
+        try:
+            storage = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY).storage
+            storage.from_(STORAGE_BUCKET).remove([filename])
+        except Exception:
+            pass
+    return {"status": "ok"}
 
 @app.post("/api/reset")
 def reset_menu(current_user: dict = Depends(get_current_user)):
@@ -582,7 +601,8 @@ def admin_panel():
 def public_catalog():
     return (BASE_DIR / "index.html").read_text(encoding="utf-8")
 
-app.mount("/images", StaticFiles(directory=str(IMAGES_DIR)), name="images")
+if IMAGES_DIR.exists():
+    app.mount("/images", StaticFiles(directory=str(IMAGES_DIR)), name="images")
 
 # ─── Main ────────────────────────────────────
 if __name__ == "__main__":
