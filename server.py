@@ -7,7 +7,7 @@ Supabase + Auth JWT + Resend (password reset)
 import json, os, uuid, secrets, hashlib, hmac, datetime
 from pathlib import Path
 from dotenv import load_dotenv
-from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Header
+from fastapi import FastAPI, UploadFile, File, HTTPException, Depends, Header, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,7 +23,10 @@ load_dotenv()
 BASE_DIR = Path(__file__).parent
 DATA_FILE = BASE_DIR / "data.json"
 IMAGES_DIR = BASE_DIR / "images"
-IMAGES_DIR.mkdir(exist_ok=True)
+try:
+    IMAGES_DIR.mkdir(exist_ok=True)
+except OSError:
+    pass
 
 # ─── Supabase ───────────────────────────────
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -31,7 +34,7 @@ SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
 STORAGE_BUCKET = "product-images"
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-JWT_SECRET = os.getenv("JWT_SECRET", "nonos-secret-dev")
+JWT_SECRET = os.getenv("JWT_SECRET", "2VZ1g35gk5fBkab3AKCifLiZTsWZlX4QagDMEdAdXz9m1g71_-61vIO5NJP6aA7V")
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_ANON_KEY)
 
@@ -469,7 +472,7 @@ def get_me(current_user: dict = Depends(get_current_user)):
     return {"id": u["id"], "email": u["email"], "name": u.get("name", "")}
 
 @app.post("/api/auth/forgot-password")
-def forgot_password(req: ForgotPasswordRequest):
+def forgot_password(req: ForgotPasswordRequest, request: Request):
     result = supabase.table("users").select("*").eq("email", req.email).execute()
     if not result.data:
         return {"message": "Si el email existe, recibirás un enlace para restablecer tu contraseña"}
@@ -482,7 +485,8 @@ def forgot_password(req: ForgotPasswordRequest):
         "expires_at": expires.isoformat()
     }).execute()
     if RESEND_API_KEY:
-        reset_link = f"http://localhost:9090/admin?reset_token={token}"
+        base_url = str(request.base_url).rstrip("/") if request else "http://localhost:9090"
+        reset_link = f"{base_url}/admin?reset_token={token}"
         try:
             resend.Emails.send({
                 "from": "Nonos Coffee Shop <onboarding@resend.dev>",
@@ -538,9 +542,12 @@ def update_menu(data: dict, current_user: dict = Depends(get_current_user)):
     try:
         save_menu_to_db(data)
     except Exception as e:
-        print(f"  DB error, saving to JSON: {e}")
-        with open(DATA_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        print(f"  DB error: {e}")
+        try:
+            with open(DATA_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+        except OSError:
+            pass
     return {"status": "ok", "message": "Menú actualizado"}
 
 @app.post("/api/upload")
@@ -587,8 +594,11 @@ def reset_menu(current_user: dict = Depends(get_current_user)):
         save_menu_to_db(data)
     except:
         pass
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    try:
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except OSError:
+        pass
     return {"status": "ok", "message": "Menú restaurado a valores iniciales"}
 
 # ─── Static Pages ────────────────────────────
