@@ -76,6 +76,11 @@ class ResetPasswordRequest(BaseModel):
     token: str
     new_password: str
 
+class VerifyResetCodeRequest(BaseModel):
+    email: str
+    code: str
+    new_password: str
+
 class MenuData(BaseModel):
     categories: list = []
     settings: dict = {}
@@ -472,54 +477,54 @@ def get_me(current_user: dict = Depends(get_current_user)):
     return {"id": u["id"], "email": u["email"], "name": u.get("name", "")}
 
 @app.post("/api/auth/forgot-password")
-def forgot_password(req: ForgotPasswordRequest, request: Request):
+def forgot_password(req: ForgotPasswordRequest):
     result = supabase.table("users").select("*").eq("email", req.email).execute()
     if not result.data:
-        return {"message": "Si el email existe, recibirás un enlace para restablecer tu contraseña"}
+        return {"message": "Si el email existe, recibirás un código de verificación"}
     user = result.data[0]
-    token = secrets.token_urlsafe(48)
-    expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)
     supabase.table("password_reset_tokens").insert({
         "user_id": user["id"],
-        "token": token,
+        "token": code,
         "expires_at": expires.isoformat()
     }).execute()
     if RESEND_API_KEY:
-        base_url = str(request.base_url).rstrip("/") if request else "http://localhost:9090"
-        reset_link = f"{base_url}/admin?reset_token={token}"
         try:
             resend.Emails.send({
                 "from": "Nonos Coffee Shop <onboarding@resend.dev>",
                 "to": req.email,
-                "subject": "Restablece tu contraseña — Nonos Coffee Shop",
+                "subject": "Tu código de verificación — Nonos Coffee Shop",
                 "html": f"""
                 <div style="font-family:sans-serif;max-width:480px;margin:0 auto;">
                     <h2 style="color:#3D5A57;">Nonos Coffee Shop</h2>
-                    <p>Solicitaste restablecer tu contraseña.</p>
-                    <a href="{reset_link}" style="display:inline-block;padding:12px 24px;background:#C8A96E;color:#083028;text-decoration:none;border-radius:12px;font-weight:600;margin:16px 0;">
-                        Restablecer contraseña
-                    </a>
-                    <p style="color:#5A7A77;font-size:13px;">Este enlace expira en 1 hora. Si no solicitaste esto, ignora este mensaje.</p>
+                    <p>Solicitaste restablecer tu contraseña. Usa este código en el panel de administración:</p>
+                    <div style="background:#E8F4E6;border-radius:16px;padding:24px;text-align:center;margin:20px 0;font-size:40px;letter-spacing:12px;font-weight:700;color:#083028;font-family:monospace;">{code}</div>
+                    <p style="color:#5A7A77;font-size:13px;">El código expira en 15 minutos. Si no solicitaste esto, ignora este mensaje.</p>
                 </div>
                 """
             })
         except Exception as e:
             print(f"  Error sending email: {e}")
-    return {"message": "Si el email existe, recibirás un enlace para restablecer tu contraseña"}
+    return {"message": "Si el email existe, recibirás un código de verificación"}
 
-@app.post("/api/auth/reset-password")
-def reset_password(req: ResetPasswordRequest):
-    result = supabase.table("password_reset_tokens").select("*, users!inner(*)").eq("token", req.token).eq("used", False).execute()
+@app.post("/api/auth/verify-reset-code")
+def verify_reset_code(req: VerifyResetCodeRequest):
+    if len(req.new_password) < 6:
+        raise HTTPException(400, "La contraseña debe tener al menos 6 caracteres")
+    result = supabase.table("password_reset_tokens").select("*, users!inner(*)").eq("token", req.code).execute()
     if not result.data:
-        raise HTTPException(400, "Token inválido o ya utilizado")
+        raise HTTPException(400, "Código inválido")
     token_data = result.data[0]
+    if token_data["users"]["email"] != req.email:
+        raise HTTPException(400, "Código inválido")
+    if token_data.get("used"):
+        raise HTTPException(400, "Código ya utilizado")
     expires = token_data["expires_at"]
     if isinstance(expires, str):
         expires = datetime.datetime.fromisoformat(expires.replace("Z", "+00:00"))
     if expires < datetime.datetime.now(datetime.timezone.utc):
-        raise HTTPException(400, "El token ha expirado")
-    if len(req.new_password) < 6:
-        raise HTTPException(400, "La contraseña debe tener al menos 6 caracteres")
+        raise HTTPException(400, "El código ha expirado")
     supabase.table("users").update({"password_hash": hash_password(req.new_password)}).eq("id", token_data["user_id"]).execute()
     supabase.table("password_reset_tokens").update({"used": True}).eq("id", token_data["id"]).execute()
     return {"message": "Contraseña actualizada exitosamente"}

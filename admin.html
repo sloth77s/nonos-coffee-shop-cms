@@ -734,7 +734,7 @@ select.form-control { cursor: pointer; appearance: none; background-image: url("
           ¿No tienes cuenta? <a href="javascript:void(0)" onclick="showRegister()" style="color:var(--accent);font-weight:600;">Regístrate</a>
         </p>
         <p style="text-align:center;font-size:12px;color:var(--text-sec);margin-top:8px;">
-          <a href="javascript:void(0)" onclick="handleForgotPassword()" style="color:var(--text-sec);">¿Olvidaste tu contraseña?</a>
+          <a href="javascript:void(0)" onclick="showForgot()" style="color:var(--text-sec);">¿Olvidaste tu contraseña?</a>
         </p>
       </div>
 
@@ -755,6 +755,32 @@ select.form-control { cursor: pointer; appearance: none; background-image: url("
         <button class="btn btn-green" style="width:100%;justify-content:center;margin-top:8px;" onclick="handleRegister()">Crear cuenta</button>
         <p style="text-align:center;font-size:12px;color:var(--text-sec);margin-top:16px;">
           ¿Ya tienes cuenta? <a href="javascript:void(0)" onclick="showLogin()" style="color:var(--accent);font-weight:600;">Inicia sesión</a>
+        </p>
+      </div>
+
+      <!-- Forgot Password Form -->
+      <div id="forgotForm" style="display:none;">
+        <div id="forgotStep1">
+          <div class="form-group">
+            <label>Email</label>
+            <input class="form-control" id="forgotEmail" type="email" placeholder="admin@nonos.coffee">
+          </div>
+          <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:8px;" onclick="handleSendCode()">Enviar código</button>
+        </div>
+        <div id="forgotStep2" style="display:none;">
+          <p style="font-size:13px;color:var(--text-sec);margin-bottom:16px;">Ingresa el código de 6 dígitos que enviamos a tu correo y tu nueva contraseña.</p>
+          <div class="form-group">
+            <label>Código</label>
+            <input class="form-control" id="resetCode" type="text" placeholder="000000" maxlength="6" inputmode="numeric" style="font-size:24px;letter-spacing:8px;text-align:center;font-family:monospace;">
+          </div>
+          <div class="form-group">
+            <label>Nueva contraseña</label>
+            <input class="form-control" id="resetNewPassword" type="password" placeholder="Mín. 6 caracteres">
+          </div>
+          <button class="btn btn-green" style="width:100%;justify-content:center;margin-top:8px;" onclick="handleVerifyCode()">Restablecer</button>
+        </div>
+        <p style="text-align:center;font-size:12px;color:var(--text-sec);margin-top:16px;">
+          <a href="javascript:void(0)" onclick="showLogin()" style="color:var(--accent);font-weight:600;">Volver al inicio de sesión</a>
         </p>
       </div>
     </div>
@@ -1003,12 +1029,28 @@ function clearAuthError() {
 function showLogin() {
   document.getElementById('loginForm').style.display = '';
   document.getElementById('registerForm').style.display = 'none';
+  document.getElementById('forgotForm').style.display = 'none';
+  document.getElementById('forgotStep1').style.display = '';
+  document.getElementById('forgotStep2').style.display = 'none';
+  document.getElementById('authError').style.color = '';
+  document.getElementById('authError').style.background = '';
   clearAuthError();
 }
 
 function showRegister() {
   document.getElementById('loginForm').style.display = 'none';
   document.getElementById('registerForm').style.display = '';
+  document.getElementById('forgotForm').style.display = 'none';
+  clearAuthError();
+}
+
+function showForgot() {
+  document.getElementById('loginForm').style.display = 'none';
+  document.getElementById('registerForm').style.display = 'none';
+  document.getElementById('forgotForm').style.display = '';
+  document.getElementById('forgotStep1').style.display = '';
+  document.getElementById('forgotStep2').style.display = 'none';
+  document.getElementById('forgotEmail').value = document.getElementById('loginEmail').value;
   clearAuthError();
 }
 
@@ -1061,8 +1103,12 @@ async function handleRegister() {
 }
 
 async function handleForgotPassword() {
-  const email = document.getElementById('loginEmail').value.trim();
-  if (!email) { showAuthError('Ingresa tu email primero'); return; }
+  showForgot();
+}
+
+async function handleSendCode() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  if (!email) { showAuthError('Ingresa tu email'); return; }
   clearAuthError();
   try {
     const r = await fetch('/api/auth/forgot-password', {
@@ -1071,9 +1117,33 @@ async function handleForgotPassword() {
       body: JSON.stringify({ email })
     });
     const data = await r.json();
+    document.getElementById('forgotStep1').style.display = 'none';
+    document.getElementById('forgotStep2').style.display = '';
     showAuthError(data.message || 'Revisa tu correo');
     document.getElementById('authError').style.color = 'var(--success)';
     document.getElementById('authError').style.background = 'rgba(46,125,94,0.1)';
+  } catch {
+    showAuthError('Error de conexión');
+  }
+}
+
+async function handleVerifyCode() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  const code = document.getElementById('resetCode').value.trim();
+  const newPassword = document.getElementById('resetNewPassword').value;
+  if (!code || !newPassword) { showAuthError('Completa todos los campos'); return; }
+  if (newPassword.length < 6) { showAuthError('La contraseña debe tener al menos 6 caracteres'); return; }
+  clearAuthError();
+  try {
+    const r = await fetch('/api/auth/verify-reset-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code, new_password: newPassword })
+    });
+    const data = await r.json();
+    if (!r.ok) { showAuthError(data.detail || 'Error'); return; }
+    alert('Contraseña actualizada exitosamente. Ahora inicia sesión con tu nueva contraseña.');
+    showLogin();
   } catch {
     showAuthError('Error de conexión');
   }
@@ -1099,7 +1169,9 @@ function showAdminPanel() {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.getElementById('authScreen').style.display !== 'none') {
     if (document.getElementById('loginForm').style.display !== 'none') handleLogin();
-    else handleRegister();
+    else if (document.getElementById('registerForm').style.display !== 'none') handleRegister();
+    else if (document.getElementById('forgotStep1').style.display !== 'none') handleSendCode();
+    else if (document.getElementById('forgotStep2').style.display !== 'none') handleVerifyCode();
   }
 });
 
@@ -1840,30 +1912,6 @@ initDragDrop();
   } else {
     document.getElementById('authScreen').style.display = 'flex';
     document.getElementById('authError').style.display = 'none';
-    // Check URL for reset_token
-    const params = new URLSearchParams(window.location.search);
-    const resetToken = params.get('reset_token');
-    if (resetToken) {
-      const newPass = prompt('Ingresa tu nueva contraseña (mín. 6 caracteres):');
-      if (newPass && newPass.length >= 6) {
-        try {
-          const r = await fetch('/api/auth/reset-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: resetToken, new_password: newPass })
-          });
-          const data = await r.json();
-          if (r.ok) {
-            alert('Contraseña actualizada. Inicia sesión con tu nueva contraseña.');
-          } else {
-            alert(data.detail || 'Error al restablecer la contraseña');
-          }
-        } catch {
-          alert('Error de conexión');
-        }
-      }
-      window.history.replaceState({}, document.title, '/admin');
-    }
   }
 })();
 </script>
