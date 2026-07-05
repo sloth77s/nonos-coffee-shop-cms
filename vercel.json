@@ -1,0 +1,18 @@
+{
+  "builds": [
+    {
+      "src": "server.py",
+      "use": "@vercel/python",
+      "config": {
+        "runtime": "python3.12"
+      }
+    }
+  ],
+  "routes": [
+    { "src": "/images/(.*)", "dest": "/images/$1" },
+    { "src": "/api/(.*)", "dest": "server.py" },
+    { "src": "/admin", "dest": "server.py" },
+    { "src": "/", "dest": "server.py" },
+    { "src": "/(.*)", "dest": "server.py" }
+  ]
+}

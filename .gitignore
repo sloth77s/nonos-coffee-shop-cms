@@ -1,0 +1,39 @@
+# Environment
+.env
+.env.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+ngrok.log
+
+# Temp
+scratch/
+# Dev scripts
+check_chai.py
+download_images.py
+fix_chai.py
+fix_chai2.py
+food_images.py
+init_data.py
+set_logo_all.py
+verify_images.py
+data.json
